@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "Page Watcher",
+  "short_name": "Watcher",
+  "version": "1.0.1",
+  "description": "Figyeli az aktuális oldalakat megadott szövegekre, automatikusan kinyeri a kapcsolódó adatokat, és értesítést küld.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "storage",
+    "notifications",
+    "tabs",
+    "sidePanel",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "side_panel": {
+    "default_path": "sidebar.html"
+  },
+  "action": {
+    "default_title": "Page Watcher",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

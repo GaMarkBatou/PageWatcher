@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page Watcher</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>Page Watcher</h1>
+      <p>Szovegfigyelo oldalakhoz, tablazatokhoz es dinamikus feluletekhez.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="section-title-row">
+        <div>
+          <h2>Keresesek</h2>
+          <p>Add meg, mit keressen az oldalon.</p>
+        </div>
+      </div>
+
+      <form id="addRuleForm" class="add-form">
+        <label class="field grow">
+          <span>Keresett szoveg</span>
+          <input id="newRuleText" type="text" placeholder="pl. Payment failed" autocomplete="off">
+        </label>
+
+        <label class="field narrow">
+          <span>Ellenorzes</span>
+          <select id="newRuleInterval">
+            <option value="5">5 mp</option>
+            <option value="10" selected>10 mp</option>
+            <option value="20">20 mp</option>
+            <option value="30">30 mp</option>
+            <option value="60">1 perc</option>
+            <option value="120">2 perc</option>
+            <option value="180">3 perc</option>
+            <option value="300">5 perc</option>
+            <option value="600">10 perc</option>
+            <option value="0">Csak betolteskor</option>
+          </select>
+        </label>
+
+        <label class="field narrow">
+          <span>Hol keresse</span>
+          <select id="newRuleScope">
+            <option value="page" selected>Aktualis oldal</option>
+            <option value="all">Minden oldal</option>
+          </select>
+          <small id="currentSiteHint" class="field-hint">Betoltes... (? es # nelkul)</small>
+        </label>
+
+        <label class="toggle compact-toggle">
+          <input id="newRuleNotify" type="checkbox" checked>
+          <span>Ertesites</span>
+        </label>
+
+        <button type="submit" class="primary">Hozzaadas</button>
+      </form>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Aktiv</th>
+              <th>Keresett szoveg</th>
+              <th>Ellenorzes</th>
+              <th>Hol keresse</th>
+              <th>Ertesites</th>
+              <th>Utolso talalat</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rulesTableBody"></tbody>
+        </table>
+      </div>
+
+      <div id="emptyRules" class="empty-state hidden">
+        Meg nincs keresesi szabaly. Adj hozza egy szoveget fent.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Oldalfigyeles</h2>
+      <div class="settings-grid">
+        <label class="toggle">
+          <input id="watchMutations" type="checkbox">
+          <span>Dinamikus valtozasok figyelese</span>
+        </label>
+
+        <label class="field">
+          <span>Oldal automatikus frissitese</span>
+          <select id="reloadInterval">
+            <option value="0">Kikapcsolva</option>
+            <option value="30">30 mp</option>
+            <option value="60">1 perc</option>
+            <option value="120">2 perc</option>
+            <option value="180">3 perc</option>
+            <option value="300">5 perc</option>
+            <option value="600">10 perc</option>
+            <option value="1800">30 perc</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Ismetelt ertesites tiltasa</span>
+          <select id="dedupeSec">
+            <option value="0">Nincs tiltva</option>
+            <option value="60">1 perc</option>
+            <option value="120">2 perc</option>
+            <option value="180">3 perc</option>
+            <option value="300">5 perc</option>
+            <option value="1800">30 perc</option>
+            <option value="3600">1 ora</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Ertesites hangja</span>
+          <select id="notificationSound">
+            <option value="system">Rendszer alapertelmezett</option>
+            <option value="none">Nema</option>
+            <option value="soft">Rovid csipogas</option>
+            <option value="double">Dupla csipogas</option>
+            <option value="alert">Figyelmezteto hang</option>
+            <option value="long">Hosszu csipogas</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="actions-row">
+        <button id="scanNow" type="button" class="secondary">Kereses most</button>
+        <button id="testSound" type="button" class="secondary">Hang tesztelese</button>
+        <button id="clearLogs" type="button" class="ghost">Talalatok torlese</button>
+      </div>
+      <p id="statusText" class="status-text"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-title-row">
+        <div>
+          <h2>Talalatok</h2>
+          <p>Az utolso 100 talalat rovid naploja.</p>
+        </div>
+      </div>
+      <div id="logsList" class="logs-list"></div>
+      <div id="emptyLogs" class="empty-state hidden">Meg nincs talalat.</div>
+    </section>
+  </main>
+
+  <template id="ruleRowTemplate">
+    <tr>
+      <td data-label="Aktiv"><input class="rule-enabled" type="checkbox"></td>
+      <td data-label="Keresett szoveg"><input class="rule-text inline-input" type="text"></td>
+      <td data-label="Ellenorzes">
+        <select class="rule-interval inline-select">
+          <option value="5">5 mp</option>
+          <option value="10">10 mp</option>
+          <option value="20">20 mp</option>
+          <option value="30">30 mp</option>
+          <option value="60">1 perc</option>
+          <option value="120">2 perc</option>
+          <option value="180">3 perc</option>
+          <option value="300">5 perc</option>
+          <option value="600">10 perc</option>
+          <option value="0">Csak betolteskor</option>
+        </select>
+      </td>
+      <td data-label="Hol"><span class="scope-badge"></span></td>
+      <td data-label="Ertesites"><input class="rule-notify" type="checkbox"></td>
+      <td data-label="Utolso talalat" class="last-found">-</td>
+      <td class="row-actions"><button type="button" class="delete-rule" title="Torles">Torles</button></td>
+    </tr>
+  </template>
+
+  <script src="sidebar.js"></script>
+</body>
+</html>
