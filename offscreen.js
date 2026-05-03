@@ -17,6 +17,7 @@ const SOUND_PRESETS = {
 };
 
 let audioContext = null;
+let currentUploadedAudio = null;
 
 function getAudioContext() {
   if (!audioContext) {
@@ -41,7 +42,7 @@ async function playTone(context, startTime, frequency, duration) {
   oscillator.stop(startTime + duration + 0.03);
 }
 
-async function playSound(name) {
+async function playPresetSound(name) {
   const preset = SOUND_PRESETS[name] || SOUND_PRESETS.soft;
   const context = getAudioContext();
   if (context.state === "suspended") await context.resume();
@@ -53,9 +54,56 @@ async function playSound(name) {
   }
 }
 
+function playUploadedSound(dataUrl) {
+  return new Promise((resolve, reject) => {
+    if (!dataUrl) {
+      reject(new Error("Nincs feltoltott hang."));
+      return;
+    }
+
+    if (currentUploadedAudio) {
+      currentUploadedAudio.pause();
+      currentUploadedAudio.src = "";
+      currentUploadedAudio = null;
+    }
+
+    const audio = new Audio(dataUrl);
+    currentUploadedAudio = audio;
+    let done = false;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (currentUploadedAudio === audio) currentUploadedAudio = null;
+      resolve();
+    };
+
+    const fail = () => {
+      if (done) return;
+      done = true;
+      if (currentUploadedAudio === audio) currentUploadedAudio = null;
+      reject(new Error("A feltoltott hang nem jatszhato le."));
+    };
+
+    audio.onended = finish;
+    audio.onerror = fail;
+    setTimeout(finish, 10000);
+    audio.play().catch(fail);
+  });
+}
+
+async function playSound(message) {
+  if (message.sound === "none") return;
+  if (message.sound === "custom") {
+    await playUploadedSound(message.customSound && message.customSound.dataUrl);
+    return;
+  }
+  await playPresetSound(message.sound);
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== "PAGE_WATCHER_PLAY_SOUND") return undefined;
-  playSound(message.sound)
+  playSound(message)
     .then(() => sendResponse({ ok: true }))
     .catch((error) => sendResponse({ ok: false, error: String(error && error.message ? error.message : error) }));
   return true;

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Page Watcher",
   "short_name": "Watcher",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Figyeli az aktuális oldalakat megadott szövegekre, automatikusan kinyeri a kapcsolódó adatokat, és értesítést küld.",
   "minimum_chrome_version": "116",
   "permissions": [

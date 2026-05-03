@@ -19,7 +19,7 @@
       <div class="section-title-row">
         <div>
           <h2>Keresesek</h2>
-          <p>Add meg, mit keressen az oldalon.</p>
+          <p>Add meg, mit keressen. Ha a Globalis nincs bepipalva, csak az aktualis oldalon fut.</p>
         </div>
       </div>
 
@@ -45,13 +45,9 @@
           </select>
         </label>
 
-        <label class="field narrow">
-          <span>Hol keresse</span>
-          <select id="newRuleScope">
-            <option value="page" selected>Aktualis oldal</option>
-            <option value="all">Minden oldal</option>
-          </select>
-          <small id="currentSiteHint" class="field-hint">Betoltes... (? es # nelkul)</small>
+        <label class="toggle compact-toggle global-toggle" title="Ha be van pipalva, minden tamogatott oldalon fut. Ha nincs, csak az aktualis oldalon.">
+          <input id="newRuleGlobal" type="checkbox">
+          <span>Globalis</span>
         </label>
 
         <label class="toggle compact-toggle">
@@ -62,6 +58,8 @@
         <button type="submit" class="primary">Hozzaadas</button>
       </form>
 
+      <small id="currentSiteHint" class="page-scope-hint">Betoltes...</small>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -69,9 +67,8 @@
               <th>Aktiv</th>
               <th>Keresett szoveg</th>
               <th>Ellenorzes</th>
-              <th>Hol keresse</th>
+              <th>Globalis</th>
               <th>Ertesites</th>
-              <th>Utolso talalat</th>
               <th></th>
             </tr>
           </thead>
@@ -122,7 +119,7 @@
         <label class="field">
           <span>Ertesites hangja</span>
           <select id="notificationSound">
-            <option value="system">Rendszer alapertelmezett</option>
+            <option value="custom">Feltoltott hang</option>
             <option value="none">Nema</option>
             <option value="soft">Rovid csipogas</option>
             <option value="double">Dupla csipogas</option>
@@ -130,11 +127,18 @@
             <option value="long">Hosszu csipogas</option>
           </select>
         </label>
+
+        <label class="field file-field">
+          <span>Rovid hang feltoltese</span>
+          <input id="customSoundInput" type="file" accept="audio/*">
+          <small id="customSoundName" class="field-hint wide-hint">Nincs feltoltott hang.</small>
+        </label>
       </div>
 
       <div class="actions-row">
         <button id="scanNow" type="button" class="secondary">Kereses most</button>
         <button id="testSound" type="button" class="secondary">Hang tesztelese</button>
+        <button id="removeCustomSound" type="button" class="ghost">Feltoltott hang torlese</button>
         <button id="clearLogs" type="button" class="ghost">Talalatok torlese</button>
       </div>
       <p id="statusText" class="status-text"></p>
@@ -170,10 +174,9 @@
           <option value="0">Csak betolteskor</option>
         </select>
       </td>
-      <td data-label="Hol"><span class="scope-badge"></span></td>
+      <td data-label="Globalis"><input class="rule-global" type="checkbox"></td>
       <td data-label="Ertesites"><input class="rule-notify" type="checkbox"></td>
-      <td data-label="Utolso talalat" class="last-found">-</td>
-      <td class="row-actions"><button type="button" class="delete-rule" title="Torles">Torles</button></td>
+      <td class="row-actions"><button type="button" class="delete-rule" title="Torles">X</button></td>
     </tr>
   </template>
 

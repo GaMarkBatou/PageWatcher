@@ -4,18 +4,21 @@ const DEFAULT_SETTINGS = {
   dedupeSec: 300,
   maxResultsPerScan: 20,
   scanOnLoad: true,
-  notificationSound: "system"
+  notificationSound: "custom"
 };
+
+const MAX_CUSTOM_SOUND_BYTES = 1024 * 1024;
 
 let rules = [];
 let settings = Object.assign({}, DEFAULT_SETTINGS);
 let logs = [];
+let customSound = null;
 
 const elements = {
   addRuleForm: document.getElementById("addRuleForm"),
   newRuleText: document.getElementById("newRuleText"),
   newRuleInterval: document.getElementById("newRuleInterval"),
-  newRuleScope: document.getElementById("newRuleScope"),
+  newRuleGlobal: document.getElementById("newRuleGlobal"),
   currentSiteHint: document.getElementById("currentSiteHint"),
   newRuleNotify: document.getElementById("newRuleNotify"),
   rulesTableBody: document.getElementById("rulesTableBody"),
@@ -25,6 +28,9 @@ const elements = {
   reloadInterval: document.getElementById("reloadInterval"),
   dedupeSec: document.getElementById("dedupeSec"),
   notificationSound: document.getElementById("notificationSound"),
+  customSoundInput: document.getElementById("customSoundInput"),
+  customSoundName: document.getElementById("customSoundName"),
+  removeCustomSound: document.getElementById("removeCustomSound"),
   scanNow: document.getElementById("scanNow"),
   testSound: document.getElementById("testSound"),
   clearLogs: document.getElementById("clearLogs"),
@@ -56,6 +62,10 @@ function sendMessage(message) {
 function createId() {
   if (crypto && crypto.randomUUID) return crypto.randomUUID();
   return `rule-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function normalizeSoundName(value) {
+  return value === "system" ? "custom" : (value || "custom");
 }
 
 function pageKeyFromUrl(url) {
@@ -107,45 +117,37 @@ function getActiveTabInfo() {
   });
 }
 
-function formatScope(rule) {
-  if (rule && rule.scopeType === "page" && rule.scopeLabel) {
-    return rule.scopeLabel;
-  }
-  if (rule && rule.scopeType === "page" && rule.scopePageKey) {
-    try {
-      const parsed = new URL(rule.scopePageKey);
-      return `${parsed.hostname}${parsed.pathname}`;
-    } catch (_error) {
-      return rule.scopePageKey;
-    }
-  }
-  if (rule && rule.scopeType === "site" && rule.scopeHost) {
-    return `${rule.scopeHost} (regi webhely szabaly)`;
-  }
-  return "Minden oldal";
+function isRuleGlobal(rule) {
+  return !rule || rule.scopeType === "all" || !rule.scopeType;
 }
 
-function scopeTitle(rule) {
-  if (rule && rule.scopeType === "page") {
-    return `Csak ezen az oldalon: ${formatScope(rule)}. A ?parametereket es #reszeket nem veszi figyelembe.`;
+function ruleScopeTitle(rule) {
+  if (isRuleGlobal(rule)) return "Minden tamogatott oldalon fut.";
+  if (rule.scopeType === "page") {
+    return `Csak ezen az oldalon fut: ${rule.scopeLabel || rule.scopePageKey || "ismeretlen oldal"}. A ? es # reszeket nem veszi figyelembe.`;
   }
-  if (rule && rule.scopeType === "site" && rule.scopeHost) {
-    return `Regi szabaly: csak ezen a webhelyen: ${rule.scopeHost}`;
+  if (rule.scopeType === "site") {
+    return `Regi webhely-szintu szabaly: ${rule.scopeHost || "ismeretlen webhely"}.`;
   }
-  return "Minden oldalon keresi";
+  return "Oldalhoz kotott szabaly.";
 }
 
 async function refreshCurrentSiteHint() {
   const tabInfo = await getActiveTabInfo();
   if (elements.currentSiteHint) {
-    elements.currentSiteHint.textContent = tabInfo.pageLabel ? `${tabInfo.pageLabel} (? es # nelkul)` : "Nem tamogatott oldal";
+    elements.currentSiteHint.textContent = tabInfo.pageLabel
+      ? `Globalis pipa nelkul csak itt fut: ${tabInfo.pageLabel} (? es # nelkul)`
+      : "Ez az oldal nem tamogatott. Itt csak globalis szabaly hozhato letre.";
   }
-  if (elements.newRuleScope && !tabInfo.pageKey) {
-    elements.newRuleScope.value = "all";
+  if (elements.newRuleGlobal && !tabInfo.pageKey) {
+    elements.newRuleGlobal.checked = true;
+    elements.newRuleGlobal.disabled = true;
+  } else if (elements.newRuleGlobal) {
+    if (elements.newRuleGlobal.disabled) elements.newRuleGlobal.checked = false;
+    elements.newRuleGlobal.disabled = false;
   }
   return tabInfo;
 }
-
 
 function cleanText(value, max = 1000) {
   return String(value || "")
@@ -207,18 +209,16 @@ function renderRules() {
     const enabled = node.querySelector(".rule-enabled");
     const text = node.querySelector(".rule-text");
     const interval = node.querySelector(".rule-interval");
-    const scopeBadge = node.querySelector(".scope-badge");
+    const global = node.querySelector(".rule-global");
     const notify = node.querySelector(".rule-notify");
-    const lastFound = node.querySelector(".last-found");
     const deleteButton = node.querySelector(".delete-rule");
 
     enabled.checked = rule.enabled !== false;
     text.value = rule.text || "";
     interval.value = String(rule.scanIntervalSec ?? 10);
-    scopeBadge.textContent = formatScope(rule);
-    scopeBadge.title = scopeTitle(rule);
+    global.checked = isRuleGlobal(rule);
+    global.title = ruleScopeTitle(rule);
     notify.checked = rule.notify !== false;
-    lastFound.textContent = formatDateTime(rule.lastFoundAt);
 
     enabled.addEventListener("change", async () => {
       const current = getRule(rule.id);
@@ -247,6 +247,34 @@ function renderRules() {
       await saveRules();
     });
 
+    global.addEventListener("change", async () => {
+      const current = getRule(rule.id);
+      if (!current) return;
+
+      if (global.checked) {
+        current.scopeType = "all";
+        current.scopePageKey = "";
+        current.scopeLabel = "";
+        current.scopeHost = "";
+        await saveRules();
+        renderRules();
+        return;
+      }
+
+      const tabInfo = await getActiveTabInfo();
+      if (!tabInfo.pageKey) {
+        global.checked = true;
+        setStatus("Ezen az oldalon nem lehet oldalhoz kotott szabalyt letrehozni.", true);
+        return;
+      }
+      current.scopeType = "page";
+      current.scopePageKey = tabInfo.pageKey;
+      current.scopeLabel = tabInfo.pageLabel;
+      current.scopeHost = tabInfo.hostname;
+      await saveRules();
+      renderRules();
+    });
+
     notify.addEventListener("change", async () => {
       const current = getRule(rule.id);
       if (!current) return;
@@ -270,7 +298,18 @@ function renderSettings() {
   elements.watchMutations.checked = settings.watchMutations !== false;
   elements.reloadInterval.value = String(settings.reloadIntervalSec || 0);
   elements.dedupeSec.value = String(settings.dedupeSec ?? 300);
-  elements.notificationSound.value = String(settings.notificationSound || "system");
+  elements.notificationSound.value = normalizeSoundName(settings.notificationSound);
+  renderCustomSoundInfo();
+}
+
+function renderCustomSoundInfo() {
+  if (!elements.customSoundName) return;
+  if (customSound && customSound.name) {
+    const kb = customSound.size ? `, ${Math.round(customSound.size / 1024)} KB` : "";
+    elements.customSoundName.textContent = `${customSound.name}${kb}`;
+  } else {
+    elements.customSoundName.textContent = "Nincs feltoltott hang.";
+  }
 }
 
 function createLogNode(log) {
@@ -320,10 +359,12 @@ function renderLogs() {
 
 async function loadState() {
   const syncData = await storageGet("sync", ["rules", "settings"]);
-  const localData = await storageGet("local", ["logs"]);
+  const localData = await storageGet("local", ["logs", "customSound"]);
   rules = Array.isArray(syncData.rules) ? syncData.rules : [];
   settings = Object.assign({}, DEFAULT_SETTINGS, syncData.settings || {});
+  settings.notificationSound = normalizeSoundName(settings.notificationSound);
   logs = Array.isArray(localData.logs) ? localData.logs : [];
+  customSound = localData.customSound || null;
   renderRules();
   renderSettings();
   renderLogs();
@@ -339,17 +380,17 @@ async function addRule(event) {
   }
 
   const tabInfo = await getActiveTabInfo();
-  const wantsPageScope = elements.newRuleScope.value === "page" && tabInfo.pageKey;
+  const isGlobal = elements.newRuleGlobal.checked || !tabInfo.pageKey;
 
   rules.unshift({
     id: createId(),
     enabled: true,
     text,
     scanIntervalSec: Number(elements.newRuleInterval.value),
-    scopeType: wantsPageScope ? "page" : "all",
-    scopePageKey: wantsPageScope ? tabInfo.pageKey : "",
-    scopeLabel: wantsPageScope ? tabInfo.pageLabel : "",
-    scopeHost: wantsPageScope ? tabInfo.hostname : "",
+    scopeType: isGlobal ? "all" : "page",
+    scopePageKey: isGlobal ? "" : tabInfo.pageKey,
+    scopeLabel: isGlobal ? "" : tabInfo.pageLabel,
+    scopeHost: isGlobal ? "" : tabInfo.hostname,
     notify: elements.newRuleNotify.checked,
     createdAt: new Date().toISOString()
   });
@@ -366,12 +407,64 @@ async function updateSettingFromControls() {
     watchMutations: elements.watchMutations.checked,
     reloadIntervalSec: Number(elements.reloadInterval.value),
     dedupeSec: Number(elements.dedupeSec.value),
-    notificationSound: elements.notificationSound.value || "system",
+    notificationSound: normalizeSoundName(elements.notificationSound.value),
     maxResultsPerScan: 20,
     scanOnLoad: true
   });
   await saveSettings();
   setStatus("Beallitasok mentve.");
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Nem sikerult beolvasni a fajlt."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleCustomSoundUpload() {
+  const file = elements.customSoundInput.files && elements.customSoundInput.files[0];
+  if (!file) return;
+  if (!file.type || !file.type.startsWith("audio/")) {
+    elements.customSoundInput.value = "";
+    setStatus("Csak audio fajl toltheto fel.", true);
+    return;
+  }
+  if (file.size > MAX_CUSTOM_SOUND_BYTES) {
+    elements.customSoundInput.value = "";
+    setStatus("A hangfajl legfeljebb 1 MB lehet.", true);
+    return;
+  }
+
+  try {
+    const dataUrl = await fileToDataUrl(file);
+    customSound = {
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      dataUrl,
+      updatedAt: new Date().toISOString()
+    };
+    await storageSet("local", { customSound });
+    settings.notificationSound = "custom";
+    await saveSettings();
+    elements.notificationSound.value = "custom";
+    renderCustomSoundInfo();
+    setStatus("Hang feltoltve.");
+  } catch (error) {
+    setStatus(`Nem sikerult feltolteni: ${error && error.message ? error.message : error}`, true);
+  } finally {
+    elements.customSoundInput.value = "";
+  }
+}
+
+async function removeCustomSound() {
+  customSound = null;
+  await chrome.storage.local.remove("customSound");
+  renderCustomSoundInfo();
+  setStatus("Feltoltott hang torolve.");
 }
 
 async function scanNow() {
@@ -389,10 +482,10 @@ async function scanNow() {
   setStatus(count ? `Kesz. Talalatok: ${count}` : "Kesz. Nincs uj talalat.");
 }
 
-
 async function testSound() {
   elements.testSound.disabled = true;
-  const response = await sendMessage({ type: "PAGE_WATCHER_TEST_SOUND", sound: elements.notificationSound.value || "system" });
+  const sound = normalizeSoundName(elements.notificationSound.value);
+  const response = await sendMessage({ type: "PAGE_WATCHER_TEST_SOUND", sound });
   elements.testSound.disabled = false;
 
   if (!response.ok) {
@@ -400,7 +493,7 @@ async function testSound() {
     return;
   }
 
-  setStatus(elements.notificationSound.value === "none" ? "Nema ertesites beallitva." : "Hangteszt elkuldve.");
+  setStatus(sound === "none" ? "Nema ertesites beallitva." : "Hangteszt elkuldve.");
 }
 
 async function clearLogs() {
@@ -415,6 +508,8 @@ elements.watchMutations.addEventListener("change", updateSettingFromControls);
 elements.reloadInterval.addEventListener("change", updateSettingFromControls);
 elements.dedupeSec.addEventListener("change", updateSettingFromControls);
 elements.notificationSound.addEventListener("change", updateSettingFromControls);
+elements.customSoundInput.addEventListener("change", handleCustomSoundUpload);
+elements.removeCustomSound.addEventListener("click", removeCustomSound);
 elements.scanNow.addEventListener("click", scanNow);
 elements.testSound.addEventListener("click", testSound);
 elements.clearLogs.addEventListener("click", clearLogs);
@@ -422,13 +517,22 @@ elements.clearLogs.addEventListener("click", clearLogs);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync") {
     if (changes.rules) rules = Array.isArray(changes.rules.newValue) ? changes.rules.newValue : [];
-    if (changes.settings) settings = Object.assign({}, DEFAULT_SETTINGS, changes.settings.newValue || {});
+    if (changes.settings) {
+      settings = Object.assign({}, DEFAULT_SETTINGS, changes.settings.newValue || {});
+      settings.notificationSound = normalizeSoundName(settings.notificationSound);
+    }
     renderRules();
     renderSettings();
   }
-  if (area === "local" && changes.logs) {
-    logs = Array.isArray(changes.logs.newValue) ? changes.logs.newValue : [];
-    renderLogs();
+  if (area === "local") {
+    if (changes.logs) {
+      logs = Array.isArray(changes.logs.newValue) ? changes.logs.newValue : [];
+      renderLogs();
+    }
+    if (changes.customSound) {
+      customSound = changes.customSound.newValue || null;
+      renderCustomSoundInfo();
+    }
   }
 });
 

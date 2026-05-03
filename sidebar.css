@@ -372,3 +372,29 @@ tr:last-child td {
     padding-bottom: 0;
   }
 }
+
+.page-scope-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  margin: -4px 0 12px;
+}
+
+.global-toggle {
+  min-width: 82px;
+}
+
+.file-field input[type="file"] {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.wide-hint {
+  max-width: 100%;
+}

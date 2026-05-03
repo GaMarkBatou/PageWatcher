@@ -5,7 +5,7 @@
     dedupeSec: 300,
     maxResultsPerScan: 20,
     scanOnLoad: true,
-    notificationSound: "system"
+    notificationSound: "custom"
   };
 
   const SKIP_TAGS = new Set([

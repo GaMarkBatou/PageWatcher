@@ -4,7 +4,7 @@ const DEFAULT_SETTINGS = {
   dedupeSec: 300,
   maxResultsPerScan: 20,
   scanOnLoad: true,
-  notificationSound: "system"
+  notificationSound: "custom"
 };
 
 const recentMatches = new Map();
@@ -16,6 +16,10 @@ function storageGet(area, keys) {
 
 function storageSet(area, value) {
   return new Promise((resolve) => chrome.storage[area].set(value, resolve));
+}
+
+function normalizeSoundName(value) {
+  return value === "system" ? "custom" : (value || "custom");
 }
 
 function nowIso() {
@@ -37,7 +41,9 @@ async function ensureDefaults() {
     next.rules = [];
   }
 
-  next.settings = Object.assign({}, DEFAULT_SETTINGS, syncData.settings || {});
+  const mergedSettings = Object.assign({}, DEFAULT_SETTINGS, syncData.settings || {});
+  mergedSettings.notificationSound = normalizeSoundName(mergedSettings.notificationSound);
+  next.settings = mergedSettings;
   await storageSet("sync", next);
 
   const localData = await storageGet("local", ["logs"]);
@@ -125,11 +131,26 @@ async function ensureOffscreenDocument() {
 }
 
 async function playCustomSound(sound) {
-  if (!sound || sound === "system" || sound === "none") return { ok: true };
+  const normalizedSound = normalizeSoundName(sound);
+  if (!normalizedSound || normalizedSound === "none") return { ok: true };
+
   const ready = await ensureOffscreenDocument();
   if (!ready) return { ok: false, error: "Az offscreen audio nem erheto el ebben a Chrome-verzioban." };
 
-  chrome.runtime.sendMessage({ type: "PAGE_WATCHER_PLAY_SOUND", sound }, () => {
+  const message = { type: "PAGE_WATCHER_PLAY_SOUND", sound: normalizedSound };
+
+  if (normalizedSound === "custom") {
+    const localData = await storageGet("local", ["customSound"]);
+    if (!localData.customSound || !localData.customSound.dataUrl) {
+      return { ok: false, error: "Nincs feltoltott hang." };
+    }
+    message.customSound = {
+      name: localData.customSound.name || "feltoltott hang",
+      dataUrl: localData.customSound.dataUrl
+    };
+  }
+
+  chrome.runtime.sendMessage(message, () => {
     void chrome.runtime.lastError;
   });
   return { ok: true };
@@ -146,22 +167,22 @@ function createNotification(match, sender, settings) {
     url: match.url
   });
 
-  const sound = settings.notificationSound || "system";
   chrome.notifications.create(notificationId, {
     type: "basic",
     iconUrl: "icons/icon128.png",
     title,
     message,
     priority: 1,
-    silent: sound !== "system"
+    silent: true
   });
 
-  playCustomSound(sound);
+  playCustomSound(settings.notificationSound || "custom");
 }
 
 async function handleMatch(match, sender) {
   const syncData = await storageGet("sync", ["settings"]);
   const settings = Object.assign({}, DEFAULT_SETTINGS, syncData.settings || {});
+  settings.notificationSound = normalizeSoundName(settings.notificationSound);
 
   const fingerprint = match.fingerprint || `${match.ruleId}|${match.url}|${match.summary}`;
   if (isDuplicate(fingerprint, settings.dedupeSec)) {
@@ -216,22 +237,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "PAGE_WATCHER_TEST_SOUND") {
-    const sound = message.sound || "system";
-    if (sound === "none") {
-      sendResponse({ ok: true });
-      return true;
-    }
-    if (sound === "system") {
-      chrome.notifications.create(`page-watcher-test-${Date.now()}`, {
-        type: "basic",
-        iconUrl: "icons/icon128.png",
-        title: "Page Watcher hangteszt",
-        message: "Ez egy teszt ertesites.",
-        priority: 1,
-        silent: false
-      }, () => sendResponse({ ok: !chrome.runtime.lastError, error: chrome.runtime.lastError && chrome.runtime.lastError.message }));
-      return true;
-    }
+    const sound = normalizeSoundName(message.sound);
     playCustomSound(sound)
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: String(error && error.message ? error.message : error) }));
