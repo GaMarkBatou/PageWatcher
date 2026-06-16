@@ -23,6 +23,59 @@
     "CANVAS"
   ]);
 
+  const SNOW_FIELD_TAGS = new Set([
+    "now-input",
+    "now-textarea",
+    "now-select",
+    "now-record-picker",
+    "sn-record-picker"
+  ]);
+
+  const FIELD_SCAN_SELECTOR = [
+    "input",
+    "textarea",
+    "select",
+    "now-input",
+    "now-textarea",
+    "now-select",
+    "now-record-picker",
+    "sn-record-picker",
+    "[role='textbox']",
+    "[contenteditable='true']",
+    "[contenteditable='plaintext-only']",
+    "[contenteditable='']",
+    "[aria-multiline='true']",
+    ".ql-editor",
+    ".tox-edit-area iframe",
+    ".cke_editable"
+  ].join(",");
+
+  const SERVICE_NOW_CONTEXT_SELECTOR = [
+    "tr",
+    "[role='row']",
+    "li",
+    "[role='listitem']",
+    "article",
+    "section",
+    "now-record-form",
+    "now-form-section",
+    "now-card",
+    "now-template-card",
+    "now-accordion",
+    "[data-testid]",
+    "[data-test]",
+    "[data-card]",
+    "[data-component-id]",
+    "[data-form-field]",
+    ".card",
+    "[class*='card']",
+    "[class*='Card']",
+    "[class*='item']",
+    "[class*='Item']",
+    "[class*='row']",
+    "[class*='Row']"
+  ].join(",");
+
   let rules = [];
   let settings = Object.assign({}, DEFAULT_SETTINGS);
   let ruleIntervals = new Map();
@@ -151,33 +204,390 @@
 
   function isProbablyVisible(element) {
     if (!element || element.nodeType !== Node.ELEMENT_NODE) return true;
-    if (element.closest("[hidden], [aria-hidden='true']")) return false;
+    if (composedClosest(element, "[hidden], [aria-hidden='true']", 12)) return false;
     let current = element;
     let depth = 0;
-    while (current && current.nodeType === Node.ELEMENT_NODE && depth < 6) {
+    while (current && current.nodeType === Node.ELEMENT_NODE && depth < 8) {
       const tag = current.tagName;
       if (SKIP_TAGS.has(tag)) return false;
       const style = window.getComputedStyle(current);
       if (!style || style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
         return false;
       }
-      current = current.parentElement;
+      current = composedParent(current);
       depth += 1;
     }
     return true;
   }
 
+  function nodeLocalName(node) {
+    return String(node && node.localName ? node.localName : "").toLocaleLowerCase();
+  }
+
+  function isElementNode(node) {
+    return !!node && node.nodeType === Node.ELEMENT_NODE;
+  }
+
+  function composedParent(node) {
+    if (!node) return null;
+    if (node.parentElement) return node.parentElement;
+    const root = node.getRootNode ? node.getRootNode() : null;
+    return root && root.host ? root.host : null;
+  }
+
+  function composedClosest(element, selector, maxDepth = 30) {
+    let current = isElementNode(element) ? element : (element && element.parentElement ? element.parentElement : null);
+    let depth = 0;
+    while (current && depth < maxDepth) {
+      try {
+        if (current.matches && current.matches(selector)) return current;
+      } catch (_error) {
+        return null;
+      }
+      current = composedParent(current);
+      depth += 1;
+    }
+    return null;
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && typeof window.CSS.escape === "function") return window.CSS.escape(String(value));
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+  }
+
+  function rootQueryAll(root, selector) {
+    if (!root || !root.querySelectorAll) return [];
+    try {
+      return Array.from(root.querySelectorAll(selector));
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function deepQuerySelectorAll(selector, startRoot = document, maxRoots = 120) {
+    const results = [];
+    const roots = [startRoot];
+
+    if (isElementNode(startRoot)) {
+      try {
+        if (startRoot.matches && startRoot.matches(selector)) results.push(startRoot);
+      } catch (_error) {
+        return results;
+      }
+      if (startRoot.shadowRoot) roots.push(startRoot.shadowRoot);
+    }
+
+    collectShadowRoots(startRoot, roots, maxRoots);
+
+    for (const root of roots) {
+      for (const item of rootQueryAll(root, selector)) {
+        if (!results.includes(item)) results.push(item);
+      }
+    }
+
+    return results;
+  }
+
+  function isServiceNowField(element) {
+    return isElementNode(element) && SNOW_FIELD_TAGS.has(nodeLocalName(element));
+  }
+
+  function isFieldLike(element) {
+    if (!isElementNode(element)) return false;
+    const tag = nodeLocalName(element);
+    if (["input", "textarea", "select"].includes(tag)) return true;
+    if (isServiceNowField(element)) return true;
+    if (element.isContentEditable) return true;
+    if (element.getAttribute("role") === "textbox") return true;
+    if (element.getAttribute("aria-multiline") === "true") return true;
+    if (element.matches && element.matches(".ql-editor, .cke_editable")) return true;
+    return false;
+  }
+
+  function readNativeControlValue(element) {
+    if (!isElementNode(element)) return "";
+    const tag = nodeLocalName(element);
+    if (tag === "select") {
+      const selected = Array.from(element.selectedOptions || [])
+        .map((option) => cleanText(option.textContent || option.value, 160))
+        .filter(Boolean);
+      return selected.join(" | ") || cleanText(element.value || "", 160);
+    }
+    if (tag === "input" || tag === "textarea") {
+      return cleanText(element.value || element.getAttribute("value") || "", 240);
+    }
+    return "";
+  }
+
+  function readCustomPropertyValue(element) {
+    const props = ["displayValue", "selectedDisplayValue", "selectedLabel", "label", "value", "selectedValue"];
+    for (const prop of props) {
+      try {
+        const raw = element[prop];
+        if (typeof raw === "string" || typeof raw === "number") {
+          const value = cleanText(raw, 240);
+          if (value) return value;
+        }
+        if (raw && typeof raw === "object") {
+          const nested = cleanText(raw.displayValue || raw.label || raw.name || raw.value || "", 240);
+          if (nested) return nested;
+        }
+      } catch (_error) {
+        // Ignore custom-element property access errors.
+      }
+    }
+    return "";
+  }
+
+  function readAttributeValue(element) {
+    const attrs = [
+      "value",
+      "display-value",
+      "selected-display-value",
+      "selected-label",
+      "aria-valuetext",
+      "aria-label",
+      "placeholder",
+      "title",
+      "name"
+    ];
+    for (const attr of attrs) {
+      const value = cleanText(element.getAttribute && element.getAttribute(attr), 240);
+      if (value) return value;
+    }
+    return "";
+  }
+
+  function readRichTextValue(element) {
+    if (!isElementNode(element)) return "";
+    if (element.isContentEditable || element.getAttribute("role") === "textbox" || element.getAttribute("aria-multiline") === "true") {
+      return cleanText(element.innerText || element.textContent || element.getAttribute("aria-label") || "", 500);
+    }
+    if (element.matches && element.matches(".ql-editor, .cke_editable")) {
+      return cleanText(element.innerText || element.textContent || "", 500);
+    }
+    return "";
+  }
+
+  function readFieldValue(element, visited = new Set()) {
+    if (!isElementNode(element) || visited.has(element)) return "";
+    visited.add(element);
+
+    const nativeValue = readNativeControlValue(element);
+    if (nativeValue) return nativeValue;
+
+    const richTextValue = readRichTextValue(element);
+    if (richTextValue) return richTextValue;
+
+    if (isServiceNowField(element)) {
+      const propValue = readCustomPropertyValue(element);
+      if (propValue) return propValue;
+
+      const attrValue = readAttributeValue(element);
+      if (attrValue) return attrValue;
+
+      const innerControl = deepQuerySelectorAll(FIELD_SCAN_SELECTOR, element.shadowRoot || element, 20)
+        .find((item) => item !== element && isProbablyVisible(item));
+      const innerValue = innerControl ? readFieldValue(innerControl, visited) : "";
+      if (innerValue) return innerValue;
+
+      return cleanText(element.innerText || element.textContent || "", 500);
+    }
+
+    return "";
+  }
+
   function safeInnerText(element) {
     if (!element) return "";
+
+    const fieldValue = readFieldValue(element);
+    if (fieldValue) return fieldValue;
+
     let text = "";
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-      text = element.value || element.textContent || element.getAttribute("aria-label") || element.placeholder || "";
-    } else if ("innerText" in element) {
+    if ("innerText" in element) {
       text = element.innerText || element.textContent || "";
     } else {
       text = element.textContent || "";
     }
     return text;
+  }
+
+  function getAccessibleLabel(control) {
+    if (!isElementNode(control)) return "";
+
+    if (control.labels && control.labels.length) {
+      const text = cleanText(control.labels[0].innerText || control.labels[0].textContent, 80);
+      if (text) return text;
+    }
+
+    const labelledBy = control.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      const label = labelledBy.split(/\s+/)
+        .map((id) => document.getElementById(id))
+        .map((node) => cleanText(node && (node.innerText || node.textContent), 80))
+        .filter(Boolean)
+        .join(" ");
+      if (label) return label;
+    }
+
+    const id = control.getAttribute("id");
+    if (id) {
+      const label = rootQueryAll(document, `label[for="${cssEscape(id)}"]`)
+        .map((node) => cleanText(node.innerText || node.textContent, 80))
+        .find(Boolean);
+      if (label) return label;
+    }
+
+    const attrs = [
+      "label",
+      "aria-label",
+      "placeholder",
+      "name",
+      "data-label",
+      "data-field-label",
+      "data-field",
+      "data-name",
+      "data-testid",
+      "data-test",
+      "id"
+    ];
+    for (const attr of attrs) {
+      const value = cleanText(control.getAttribute(attr), 80);
+      if (value) return value;
+    }
+
+    const parent = composedClosest(control, ".form-group, .form-field, [data-field], [data-form-field], now-form-field, now-record-form-field", 8);
+    if (parent) {
+      const labelNode = deepQuerySelectorAll("label, [slot='label'], .label, [class*='label'], [class*='Label']", parent, 12)
+        .find((node) => node !== control && cleanText(node.innerText || node.textContent, 80));
+      const label = cleanText(labelNode && (labelNode.innerText || labelNode.textContent), 80);
+      if (label) return label;
+    }
+
+    return "";
+  }
+
+  function evaluateXPath(xpath, contextNode = document) {
+    if (!xpath) return null;
+    try {
+      const doc = contextNode.ownerDocument || document;
+      const result = doc.evaluate(xpath, contextNode, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+      return result.singleNodeValue && isElementNode(result.singleNodeValue) ? result.singleNodeValue : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function findFieldByDescriptor(descriptor = {}) {
+    const roots = getSearchRoots();
+
+    if (descriptor.element && isElementNode(descriptor.element)) return descriptor.element;
+
+    if (descriptor.selector) {
+      for (const root of roots) {
+        const found = deepQuerySelectorAll(descriptor.selector, root, 80).find(isFieldLike);
+        if (found) return found;
+      }
+    }
+
+    if (descriptor.xpath) {
+      for (const root of roots) {
+        const found = evaluateXPath(descriptor.xpath, root);
+        if (found && isFieldLike(found)) return found;
+      }
+    }
+
+    const labelNeedle = normalize(descriptor.label || descriptor.name || descriptor.dataField || descriptor.placeholder || "");
+    if (!labelNeedle) return null;
+
+    const candidates = [];
+    for (const root of roots) {
+      candidates.push(...deepQuerySelectorAll(FIELD_SCAN_SELECTOR, root, 80));
+    }
+
+    return candidates.find((candidate) => {
+      const labelText = normalize(getAccessibleLabel(candidate));
+      const dataText = normalize([
+        candidate.getAttribute("data-field"),
+        candidate.getAttribute("data-name"),
+        candidate.getAttribute("data-testid"),
+        candidate.getAttribute("data-test"),
+        candidate.getAttribute("name"),
+        candidate.getAttribute("id"),
+        candidate.getAttribute("placeholder"),
+        candidate.getAttribute("aria-label")
+      ].filter(Boolean).join(" "));
+      return labelText.includes(labelNeedle) || dataText.includes(labelNeedle);
+    }) || null;
+  }
+
+  function setNativeControlValue(element, value) {
+    const tag = nodeLocalName(element);
+    if (tag === "select") {
+      element.value = String(value || "");
+      return true;
+    }
+
+    if (tag !== "input" && tag !== "textarea") return false;
+
+    const proto = tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+    if (descriptor && typeof descriptor.set === "function") {
+      descriptor.set.call(element, String(value || ""));
+    } else {
+      element.value = String(value || "");
+    }
+    return true;
+  }
+
+  function dispatchValueEvents(element, value) {
+    const text = String(value || "");
+    try {
+      element.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, composed: true, inputType: "insertText", data: text }));
+    } catch (_error) {
+      element.dispatchEvent(new Event("beforeinput", { bubbles: true, composed: true }));
+    }
+    try {
+      element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text }));
+    } catch (_error) {
+      element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    }
+    element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    element.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true, key: "Unidentified" }));
+  }
+
+  function setFieldValueSafely(descriptor, value) {
+    try {
+      const field = findFieldByDescriptor(descriptor);
+      if (!field) return { ok: true, applied: false, value: "" };
+
+      const tag = nodeLocalName(field);
+      let applied = false;
+
+      if (["input", "textarea", "select"].includes(tag)) {
+        applied = setNativeControlValue(field, value);
+        dispatchValueEvents(field, value);
+      } else if (field.isContentEditable || field.getAttribute("role") === "textbox" || field.matches(".ql-editor, .cke_editable")) {
+        field.textContent = String(value || "");
+        dispatchValueEvents(field, value);
+        applied = true;
+      } else if (isServiceNowField(field)) {
+        try { field.value = String(value || ""); applied = true; } catch (_error) {}
+        try { field.setAttribute("value", String(value || "")); } catch (_error) {}
+
+        const inner = deepQuerySelectorAll(FIELD_SCAN_SELECTOR, field.shadowRoot || field, 20)
+          .find((item) => item !== field && isFieldLike(item));
+        if (inner) {
+          const innerResult = setFieldValueSafely({ element: inner }, value);
+          applied = applied || !!innerResult.applied;
+        }
+        dispatchValueEvents(field, value);
+      }
+
+      return { ok: true, applied, value: applied ? String(value || "") : "" };
+    } catch (error) {
+      return { ok: true, applied: false, value: "", error: String(error && error.message ? error.message : error) };
+    }
   }
 
   function hashText(input) {
@@ -214,14 +624,14 @@
     const children = Array.from(row.children || []);
     const direct = children.filter((child) => ["TD", "TH"].includes(child.tagName));
     if (direct.length) return direct;
-    return Array.from(row.querySelectorAll("th, td"));
+    return deepQuerySelectorAll("th, td", row, 20);
   }
 
   function extractTableHeaders(row) {
-    const table = row.closest("table");
+    const table = composedClosest(row, "table", 12);
     if (!table) return [];
 
-    const headerRows = Array.from(table.querySelectorAll("thead tr, tr")).slice(0, 3);
+    const headerRows = deepQuerySelectorAll("thead tr, tr", table, 20).slice(0, 3);
     for (const headerRow of headerRows) {
       if (headerRow === row) continue;
       const cells = getDirectCells(headerRow);
@@ -256,7 +666,7 @@
   }
 
   function extractRoleRow(row) {
-    const cells = Array.from(row.querySelectorAll("[role='cell'], [role='gridcell'], [role='columnheader'], [role='rowheader']"));
+    const cells = deepQuerySelectorAll("[role='cell'], [role='gridcell'], [role='columnheader'], [role='rowheader']", row, 20);
     const values = (cells.length ? cells : Array.from(row.children || []))
       .map((cell) => cleanText(safeInnerText(cell), 160))
       .filter(Boolean);
@@ -268,36 +678,26 @@
   }
 
   function getControlLabel(control) {
-    if (!control) return "";
-    if (control.labels && control.labels.length) {
-      return cleanText(control.labels[0].innerText, 80);
-    }
-    return cleanText(
-      control.getAttribute("aria-label") ||
-      control.getAttribute("name") ||
-      control.getAttribute("id") ||
-      control.getAttribute("placeholder") ||
-      "",
-      80
-    );
+    return getAccessibleLabel(control);
   }
 
   function extractFormValues(container) {
-    if (!container || !container.querySelectorAll) return [];
-    return Array.from(container.querySelectorAll("input, textarea, select"))
+    if (!container) return [];
+    return deepQuerySelectorAll(FIELD_SCAN_SELECTOR, container, 60)
       .map((control) => {
-        const value = cleanText(control.value || control.textContent || "", 160);
+        const value = cleanText(readFieldValue(control) || safeInnerText(control), 160);
         if (!value) return "";
         const label = getControlLabel(control);
         return label ? `${label}: ${value}` : value;
       })
       .filter(Boolean)
-      .slice(0, 8);
+      .filter((value, index, arr) => arr.findIndex((item) => normalize(item) === normalize(value)) === index)
+      .slice(0, 10);
   }
 
   function extractLinks(container) {
-    if (!container || !container.querySelectorAll) return [];
-    return Array.from(container.querySelectorAll("a[href]"))
+    if (!container) return [];
+    return deepQuerySelectorAll("a[href]", container, 40)
       .map((link) => {
         const label = cleanText(link.innerText || link.getAttribute("aria-label") || link.href, 80);
         return label ? `Link: ${label}` : "";
@@ -322,35 +722,20 @@
   }
 
   function closestMeaningfulContainer(element) {
-    const direct = element.closest([
-      "li",
-      "article",
-      "section",
-      "[role='listitem']",
-      "[data-testid]",
-      "[data-test]",
-      "[data-card]",
-      ".card",
-      "[class*='card']",
-      "[class*='Card']",
-      "[class*='item']",
-      "[class*='Item']",
-      "[class*='row']",
-      "[class*='Row']"
-    ].join(","));
+    const direct = composedClosest(element, SERVICE_NOW_CONTEXT_SELECTOR, 18);
 
     if (direct && !["HTML", "BODY"].includes(direct.tagName)) return direct;
 
     let current = element;
     let best = element;
     let depth = 0;
-    while (current && current.parentElement && depth < 6) {
+    while (current && depth < 8) {
       const textLength = cleanText(safeInnerText(current), 4000).length;
-      if (textLength >= 30 && textLength <= 1500 && !["HTML", "BODY", "MAIN"].includes(current.tagName)) {
+      if (textLength >= 30 && textLength <= 1800 && !["HTML", "BODY", "MAIN"].includes(current.tagName)) {
         best = current;
         break;
       }
-      current = current.parentElement;
+      current = composedParent(current);
       depth += 1;
     }
     return best;
@@ -365,14 +750,17 @@
       };
     }
 
-    const tableRow = element.closest("tr");
+    const tableRow = composedClosest(element, "tr", 18);
     if (tableRow) return extractTableRow(tableRow);
 
-    const roleRow = element.closest("[role='row']");
+    const roleRow = composedClosest(element, "[role='row']", 18);
     if (roleRow) return extractRoleRow(roleRow);
 
-    const listItem = element.closest("li, [role='listitem']");
+    const listItem = composedClosest(element, "li, [role='listitem']", 18);
     if (listItem) return extractGeneric(listItem, "lista elem");
+
+    const snowField = composedClosest(element, FIELD_SCAN_SELECTOR, 8);
+    if (snowField && isFieldLike(snowField)) return extractGeneric(snowField, "ServiceNow mezo");
 
     const container = closestMeaningfulContainer(element);
     return extractGeneric(container || element, "kornyezet");
@@ -400,17 +788,28 @@
     };
   }
 
-  function collectShadowRoots(baseRoot, out, maxRoots = 80) {
-    const walker = document.createTreeWalker(baseRoot, NodeFilter.SHOW_ELEMENT, {
-      acceptNode(node) {
-        if (SKIP_TAGS.has(node.tagName)) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    });
+  function collectShadowRoots(baseRoot, out, maxRoots = 160) {
+    if (!baseRoot || out.length >= maxRoots) return;
+
+    if (isElementNode(baseRoot) && baseRoot.shadowRoot && !out.includes(baseRoot.shadowRoot)) {
+      out.push(baseRoot.shadowRoot);
+    }
+
+    let walker;
+    try {
+      walker = document.createTreeWalker(baseRoot, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(node) {
+          if (SKIP_TAGS.has(node.tagName)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+    } catch (_error) {
+      return;
+    }
 
     let node = walker.currentNode;
     while (node && out.length < maxRoots) {
-      if (node.shadowRoot) {
+      if (node.shadowRoot && !out.includes(node.shadowRoot)) {
         out.push(node.shadowRoot);
         collectShadowRoots(node.shadowRoot, out, maxRoots);
       }
@@ -451,12 +850,11 @@
   }
 
   function scanFormControls(root, rule, results, seenContextFingerprints, reason, remaining) {
-    if (!root.querySelectorAll) return;
-    const controls = Array.from(root.querySelectorAll("input, textarea, select, [contenteditable='true']"));
+    const controls = deepQuerySelectorAll(FIELD_SCAN_SELECTOR, root, 120);
     for (const control of controls) {
       if (results.length >= remaining) return;
       if (!isProbablyVisible(control)) continue;
-      const value = control.isContentEditable ? safeInnerText(control) : (control.value || control.textContent || "");
+      const value = readFieldValue(control) || safeInnerText(control);
       if (!value || !textMatches(value, rule.text)) continue;
       const match = buildMatch(rule, control, value, reason);
       if (!seenContextFingerprints.has(match.fingerprint)) {
@@ -581,19 +979,45 @@
   function startObserver() {
     stopObserver();
     if (!settings.watchMutations || !document.documentElement) return;
+
+    const observedRoots = new Set();
+    const observeRoot = (root) => {
+      if (!root || observedRoots.has(root)) return;
+      try {
+        observer.observe(root, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ["value", "display-value", "selected-display-value", "aria-label", "aria-valuetext"]
+        });
+        observedRoots.add(root);
+      } catch (_error) {
+        // Some roots can become unavailable while ServiceNow rerenders workspaces.
+      }
+    };
+
     observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        if (mutation.type === "childList" || mutation.type === "characterData") {
+        if (mutation.type === "childList") {
+          for (const node of mutation.addedNodes || []) {
+            if (isElementNode(node)) {
+              if (node.shadowRoot) observeRoot(node.shadowRoot);
+              const nestedRoots = [];
+              collectShadowRoots(node, nestedRoots, 60);
+              nestedRoots.forEach(observeRoot);
+            }
+          }
+        }
+
+        if (mutation.type === "childList" || mutation.type === "characterData" || mutation.type === "attributes") {
           scheduleMutationScan();
           break;
         }
       }
     });
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
+
+    for (const root of getSearchRoots()) observeRoot(root === document ? document.documentElement : root);
   }
 
   function applyRuntimeConfig() {
@@ -621,13 +1045,24 @@
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== "PAGE_WATCHER_SCAN_NOW") return undefined;
-    runScan("kezi").then((count) => {
-      sendResponse({ ok: true, count });
-    }).catch((error) => {
-      sendResponse({ ok: false, error: String(error && error.message ? error.message : error) });
-    });
-    return true;
+    if (!message) return undefined;
+
+    if (message.type === "PAGE_WATCHER_SCAN_NOW") {
+      runScan("kezi").then((count) => {
+        sendResponse({ ok: true, count });
+      }).catch((error) => {
+        sendResponse({ ok: false, error: String(error && error.message ? error.message : error) });
+      });
+      return true;
+    }
+
+    if (message.type === "PAGE_WATCHER_SET_FIELD_VALUE") {
+      const result = setFieldValueSafely(message.target || {}, message.value || "");
+      sendResponse(result);
+      return true;
+    }
+
+    return undefined;
   });
 
   loadConfig().then(() => {

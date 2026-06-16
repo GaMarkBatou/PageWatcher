@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Page Watcher",
   "short_name": "Watcher",
-  "version": "1.0.2",
-  "description": "Figyeli az aktuális oldalakat megadott szövegekre, automatikusan kinyeri a kapcsolódó adatokat, és értesítést küld.",
+  "version": "0.3.0",
+  "description": "Figyeli az oldalakat megadott szövegekre, SNOW/ServiceNow Workspace kompatibilitással is, majd értesítést küld.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",

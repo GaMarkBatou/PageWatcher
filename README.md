@@ -1,6 +1,6 @@
 # Page Watcher Chrome extension
 
-Manifest V3 Chrome extension, amely megadott szovegeket keres az aktualis oldalakon, automatikusan kinyeri a kapcsolodo kornyezetet, es Chrome ertesitest kuld.
+Manifest V3 Chrome extension, amely megadott szovegeket keres az aktualis oldalakon, automatikusan kinyeri a kapcsolodo kornyezetet, es Chrome ertesitest kuld. A v0.3.0-tol extra ServiceNow/SNOW kompatibilitasi reteget is tartalmaz a modern CSM/FSM Configurable Workspace oldalakhoz.
 
 ## Fobb funkciok
 
@@ -22,6 +22,14 @@ Manifest V3 Chrome extension, amely megadott szovegeket keres az aktualis oldala
   - card/div jellegu blokkok
   - form control ertekek
   - nyitott shadow DOM
+- ServiceNow/SNOW kompatibilitasi reteg:
+  - modern CSM/FSM Configurable Workspace utak: `/now/cwf/agent/...`
+  - iframe-es es webkomponens/shadow DOM-os feluletek
+  - `now-input`, `now-textarea`, `now-select`, `now-record-picker`, `sn-record-picker`
+  - `role="textbox"`, `contenteditable`, Quill/CKEditor jellegu rich text mezok
+  - deep shadow DOM kereses nyitott shadow rootokban
+  - CSS selector + XPath + label/data attribútum fallback belso mezo-kereso helper
+  - nativ value setteres, hibaturo beillesztesi helper input/change/beforeinput/keyup esemenyekkel
 - Talalati naplo az utolso 100 talalattal.
 
 ## Telepites fejlesztoi modban
@@ -56,6 +64,16 @@ Manifest V3 Chrome extension, amely megadott szovegeket keres az aktualis oldala
 ## Fejlesztoi megjegyzes
 
 Az extension nem kuld adatot kulso szerverre. A keresesi szabalyok `chrome.storage.sync` alatt, a talalati naplo es a feltoltott hang `chrome.storage.local` alatt tarolodik.
+
+## v0.3.0
+
+- ServiceNow/SNOW kompatibilitasi reteg kerult be a modern CSM/FSM Configurable Workspace feluletekhez is.
+- A kereses mar jobban kezeli a webkomponens/shadow DOM alapu SNOW mezoket es kontenereket.
+- Tamogatott mezotipusok: `now-input`, `now-textarea`, `now-select`, `now-record-picker`, `sn-record-picker`, `role="textbox"`, `contenteditable`, Quill/CKEditor jellegu rich text mezok.
+- A MutationObserver mar a nyitott shadow rootokat is figyeli, nem csak a fo dokumentum DOM-jat.
+- A kontextuskinyeres shadow DOM hataron at is probal tablat, grid sort, listat, cardot vagy SNOW mezot talalni.
+- Bekerult egy belso, hibaturo mezo-beallitasi helper CSS selector, XPath, label es data attribútum fallbackkel. Hianyzo vagy nem elerheto mezo eseten nem dob hibat, hanem ures eredmennyel ter vissza.
+- A SNOW reteg kiegeszito jellegu: a normal weboldalakon mukodo input/textarea/select/contenteditable kereses es kornyezetkinyeres valtozatlanul megmarad.
 
 ## v0.2.2
 
